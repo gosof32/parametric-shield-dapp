@@ -2,8 +2,8 @@
 
 **Weather insurance that pays out on GenLayer validator consensus instead of a claims adjuster or a single trusted oracle.**
 
-Live demo: {{DEMO}}
-Contract on GenLayer Studionet: `{{ADDR}}`
+Live demo: https://parametric-shield-dapp.vercel.app/
+Contract on GenLayer Studionet: `0x07453D65AbEBBD92477981feAd10473e8c173625`
 Contract primitive (standalone repo): https://github.com/gosof32/genlayer-parametric-shield
 
 ---
@@ -53,7 +53,28 @@ Every transaction shows its full lifecycle in the side panel: *Sign in wallet �
 
 `npm run lifecycle:studionet` deploys the contract and drives two real covers against live Open-Meteo data for Pekanbaru, October 2026. The results are recorded in [`deployments/studionet.json`](deployments/studionet.json):
 
-{{LIFECYCLE}}
+- **Cover #1** (highest daily rainfall ≥ 15 mm): sources read 16.6, 24.3, 16.6 → median **16.6 → TRIGGERED**. The farmer claimed 100,000,000 units; the underwriter withdrew 908,000,000.
+- **Cover #2** (monthly total ≥ 300 mm): 226.3, 184.6, 226.3 → **NOT_TRIGGERED**. The underwriter withdrew capital + premium (1,008,000,000).
+- Four abuse attempts were rejected on-chain: wrong premium, double resolve, claim on a cover that didn't trigger, claim with no position.
+- **Cover #3** (Pekanbaru heavy-rain day ≥ 50 mm, December 2026) stays open in the app for buyers until 2026-12-01.
+
+| Step | Result | Tx |
+|---|---|---|
+| deploy contract | FINALIZED / success | `0xaa8b6d7e…` |
+| create_cover "Pekanbaru heavy-rain day, Oct 2026" (>= 15) | FINALIZED / success | `0xc383bdb6…` |
+| create_cover "Pekanbaru wet month, Oct 2026" (>= 300) | FINALIZED / success | `0xa3f4a092…` |
+| buy_cover #1 (100 units, premium 8000000) | FINALIZED / success | `0x6b88af86…` |
+| buy_cover #2 (100 units, premium 8000000) | FINALIZED / success | `0xc5ea60d1…` |
+| buy_cover #1 with wrong premium (must be rejected) | FINALIZED / reverted as expected | `0xffefa4ae…` |
+| resolve #1 (validators read 3 live Open-Meteo sources) | FINALIZED / success | `0xee18ee99…` |
+| resolve #2 (validators read 3 live Open-Meteo sources) | FINALIZED / success | `0x3fd22549…` |
+| resolve #1 again (must be rejected: already resolved) | FINALIZED / reverted as expected | `0x6c416165…` |
+| claim #1 by farmer (triggered: pays coverage) | FINALIZED / success | `0x1798d660…` |
+| claim #2 by farmer (must be rejected: did not trigger) | FINALIZED / reverted as expected | `0x294fb6cf…` |
+| claim #1 by outsider (must be rejected: no position) | FINALIZED / reverted as expected | `0xa4a9c665…` |
+| withdraw_underwriter #1 (capital + premiums - payout) | FINALIZED / success | `0x99a7b6c5…` |
+| withdraw_underwriter #2 (capital + premiums) | FINALIZED / success | `0xaa9318a1…` |
+| create_cover "Pekanbaru heavy-rain day, Dec 2026" (open for the demo) | FINALIZED / success | `0x542533eb…` |
 
 ## Architecture
 
