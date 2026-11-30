@@ -2,10 +2,12 @@
 //
 //   npm install && npm run lifecycle:studionet
 //
-// Deploys contracts/parametric_shield.py and drives two real covers through their
-// whole life against live Open-Meteo weather data for Pekanbaru, Riau (October 2026):
+// Deploys contracts/parametric_shield.py and drives three real covers through their
+// whole life against live weather data for Pekanbaru, Riau (October 2026):
 //   Cover 1: highest daily rainfall >= 15 mm  -> expected TRIGGERED
 //   Cover 2: monthly rainfall total  >= 300 mm -> expected NOT_TRIGGERED
+//   Cover 3: November precipitation >= 250 mm from bulletin (text) sources,
+//            read by validators with an LLM -> expected TRIGGERED (median ~301 mm)
 // Finally it leaves one real cover (December 2026) open for the live demo.
 // Every transaction hash and its finalized status is written to
 // deployments/studionet.json. Throwaway keys are used (funded with
@@ -76,6 +78,15 @@ const iso = (d) => d.toISOString().replace(/\.\d+Z$/, "Z");
 const covers = [
   ["Pekanbaru heavy-rain day, Oct 2026", "highest single-day rainfall in Pekanbaru, in millimetres", "15", sources("max")],
   ["Pekanbaru wet month, Oct 2026", "total monthly rainfall in Pekanbaru, in millimetres", "300", sources("sum")],
+  // Milestone v1: the LLM path. Text sources carry no `path`; the leader extracts
+  // {"value","quote"} and the contract accepts the reading only if the quote
+  // appears verbatim on the page. All three pages state November precipitation
+  // (Wikipedia 312 mm, Climate-Data.org 301 mm, Weather and Climate 269.6 mm).
+  ["Pekanbaru wettest month, bulletin (text)", "November precipitation total in Pekanbaru, in millimetres (climate normal, read from public bulletin pages)", "250", JSON.stringify([
+    { url: "https://en.m.wikipedia.org/wiki/Pekanbaru#Air" },
+    { url: "https://En.Climate-Data.Org/asia/indonesia/riau/pekanbaru-4036/" },
+    { url: "https://weatherandclimate.com/indonesia/riau/pekanbaru" },
+  ])],
 ];
 for (const [title, metric, threshold, src] of covers) {
   await step(`create_cover "${title}" (>= ${threshold})`, underwriter, write(address, "create_cover", [
@@ -83,7 +94,7 @@ for (const [title, metric, threshold, src] of covers) {
   ], 1000n * UNIT));
 }
 
-for (const id of [1, 2]) {
+for (const id of [1, 2, 3]) {
   const premium = await read(address, "quote_premium", [id, 100n * UNIT]);
   await step(`buy_cover #${id} (100 units, premium ${premium})`, farmer, write(address, "buy_cover", [id, 100n * UNIT], BigInt(premium)));
 }
@@ -97,12 +108,15 @@ if (waitMs > 0) {
 
 await step("resolve #1 (validators read 3 live Open-Meteo sources)", outsider, write(address, "resolve", [1]));
 await step("resolve #2 (validators read 3 live Open-Meteo sources)", outsider, write(address, "resolve", [2]));
+await step("resolve #3 (validators read 3 bulletin pages with an LLM)", outsider, write(address, "resolve", [3]));
 await step("resolve #1 again (must be rejected: already resolved)", outsider, write(address, "resolve", [1]), false);
 await step("claim #1 by farmer (triggered: pays coverage)", farmer, write(address, "claim", [1]));
 await step("claim #2 by farmer (must be rejected: did not trigger)", farmer, write(address, "claim", [2]), false);
+await step("claim #3 by farmer (triggered: pays coverage)", farmer, write(address, "claim", [3]));
 await step("claim #1 by outsider (must be rejected: no position)", outsider, write(address, "claim", [1]), false);
 await step("withdraw_underwriter #1 (capital + premiums - payout)", underwriter, write(address, "withdraw_underwriter", [1]));
 await step("withdraw_underwriter #2 (capital + premiums)", underwriter, write(address, "withdraw_underwriter", [2]));
+await step("withdraw_underwriter #3 (capital + premiums - payout)", underwriter, write(address, "withdraw_underwriter", [3]));
 
 // Leave a real, open cover on the contract for the live demo: December 2026, sold until Dec 1.
 const QD = "latitude=0.51&longitude=101.45&start_date=2026-12-01&end_date=2026-12-31&daily=precipitation_sum&timezone=UTC";
