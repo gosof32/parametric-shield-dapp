@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
-  METRICS, PLACES, buildCreateArgs, fmtMilli, isoMinute, metricText, openMeteoSources, parseGen, previewSources,
+  BULLETIN_METRIC, METRICS, PLACES, buildCreateArgs, bulletinSources, fmtMilli, isoMinute, metricText, openMeteoSources, parseGen, previewSources,
 } from "../lib/shield.js";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -8,6 +8,7 @@ const plusDays = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().
 
 export default function Underwrite({ busy, onCreate, fetchImpl }) {
   const [mode, setMode] = useState("demo");
+  const [sourceSet, setSourceSet] = useState("json");
   const [place, setPlace] = useState("pekanbaru");
   const [metric, setMetric] = useState("rain_day");
   const [dataStart, setDataStart] = useState("2026-10-01");
@@ -24,8 +25,14 @@ export default function Underwrite({ busy, onCreate, fetchImpl }) {
   const [previewing, setPreviewing] = useState(false);
   const [err, setErr] = useState("");
 
-  const m = METRICS[metric];
-  const sources = useMemo(() => openMeteoSources(place, metric, dataStart, dataEnd), [place, metric, dataStart, dataEnd]);
+  const isBulletin = sourceSet === "bulletin";
+  const effectiveMetric = isBulletin ? "bulletin" : metric;
+  const m = METRICS[effectiveMetric];
+  const sources = useMemo(
+    () => (isBulletin ? bulletinSources() : openMeteoSources(place, metric, dataStart, dataEnd)),
+    [isBulletin, place, metric, dataStart, dataEnd],
+  );
+  const allText = sources.every((s) => !s.path);
 
   const switchMode = (next) => {
     setMode(next);
@@ -38,6 +45,13 @@ export default function Underwrite({ busy, onCreate, fetchImpl }) {
       setDataStart("2026-10-01");
       setDataEnd("2026-10-31");
     }
+  };
+
+  const switchSourceSet = (next) => {
+    setSourceSet(next);
+    setPreview(null);
+    // Bulletin covers read climate normals; 250 mm triggers on every listed reading.
+    setThreshold(next === "bulletin" ? "250" : "15");
   };
 
   const runPreview = async () => {
@@ -68,9 +82,10 @@ export default function Underwrite({ busy, onCreate, fetchImpl }) {
       if (Date.parse(we) <= Date.parse(ws)) return setErr("Window end must be after start");
     }
     const placeName = PLACES[place].name.split(",")[0];
+    const metricValue = isBulletin ? BULLETIN_METRIC : metricText(place, metric, dataStart, dataEnd);
     const args = buildCreateArgs({
       title: `${placeName}: ${m.label.toLowerCase()} ${m.comparator === "gte" ? "≥" : "≤"} ${threshold} ${m.unit}`.slice(0, 100),
-      metric: metricText(place, metric, dataStart, dataEnd),
+      metric: metricValue,
       comparator: m.comparator,
       threshold,
       sources,
@@ -98,17 +113,30 @@ export default function Underwrite({ busy, onCreate, fetchImpl }) {
           : "Cover a future period. Validators read the same days once the window has closed."}
       </p>
 
+      <div className="seg" role="radiogroup" aria-label="Source set">
+        <button type="button" className={sourceSet === "json" ? "on" : ""} onClick={() => switchSourceSet("json")}>Open-Meteo (JSON)</button>
+        <button type="button" className={sourceSet === "bulletin" ? "on" : ""} onClick={() => switchSourceSet("bulletin")}>Bulletin (text, LLM)</button>
+      </div>
+      {isBulletin && (
+        <p className="muted small">
+          Bulletin sources are human-written pages (climate normals). Validators read them with an LLM;
+          the contract only accepts a reading whose quote appears verbatim on the page. No date range is needed.
+        </p>
+      )}
+
       <div className="grid">
         <label>Place
           <select value={place} onChange={(e) => { setPlace(e.target.value); setPreview(null); }}>
             {Object.entries(PLACES).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}
           </select>
         </label>
-        <label>Trigger
-          <select value={metric} onChange={(e) => { setMetric(e.target.value); setPreview(null); }}>
-            {Object.entries(METRICS).map(([k, x]) => <option key={k} value={k}>{x.label} ({x.comparator === "gte" ? "≥" : "≤"})</option>)}
-          </select>
-        </label>
+        {!isBulletin && (
+          <label>Trigger
+            <select value={metric} onChange={(e) => { setMetric(e.target.value); setPreview(null); }}>
+              {Object.entries(METRICS).filter(([, x]) => !x.text).map(([k, x]) => <option key={k} value={k}>{x.label} ({x.comparator === "gte" ? "≥" : "≤"})</option>)}
+            </select>
+          </label>
+        )}
         <label>Threshold ({m.unit})
           <input value={threshold} onChange={(e) => { setThreshold(e.target.value); setPreview(null); }} inputMode="decimal" />
         </label>
@@ -118,10 +146,12 @@ export default function Underwrite({ busy, onCreate, fetchImpl }) {
             <label>Window end<input type="date" value={winEnd} onChange={(e) => { setWinEnd(e.target.value); setDataEnd(e.target.value); }} /></label>
           </>
         ) : (
-          <>
-            <label>Data from<input type="date" value={dataStart} onChange={(e) => { setDataStart(e.target.value); setPreview(null); }} /></label>
-            <label>Data to<input type="date" value={dataEnd} onChange={(e) => { setDataEnd(e.target.value); setPreview(null); }} /></label>
-          </>
+          !isBulletin && (
+            <>
+              <label>Data from<input type="date" value={dataStart} onChange={(e) => { setDataStart(e.target.value); setPreview(null); }} /></label>
+              <label>Data to<input type="date" value={dataEnd} onChange={(e) => { setDataEnd(e.target.value); setPreview(null); }} /></label>
+            </>
+          )
         )}
         <label>Capital (GEN)<input value={capital} onChange={(e) => setCapital(e.target.value)} inputMode="decimal" /></label>
         <label>Premium (% of cover)<input value={premiumPct} onChange={(e) => setPremiumPct(e.target.value)} inputMode="decimal" /></label>
@@ -144,9 +174,11 @@ export default function Underwrite({ busy, onCreate, fetchImpl }) {
               ))}
             </ul>
             <p>
-              {preview.quorum
-                ? <>Median today: <b>{fmtMilli(preview.observed)} {m.unit}</b> → would <b>{preview.triggered ? "TRIGGER" : "NOT trigger"}</b></>
-                : <>Only {preview.count} of {quorum} required sources have data yet (normal for a future period).</>}
+              {allText
+                ? <>Text sources are read by validators with an LLM — the preview cannot fetch them; the median and trigger check happen on-chain at resolve.</>
+                : preview.quorum
+                  ? <>Median today: <b>{fmtMilli(preview.observed)} {m.unit}</b> → would <b>{preview.triggered ? "TRIGGER" : "NOT trigger"}</b></>
+                  : <>Only {preview.count} of {quorum} required sources have data yet (normal for a future period).</>}
             </p>
           </div>
         )}
