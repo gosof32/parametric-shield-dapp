@@ -175,6 +175,8 @@ export const METRICS = {
   rain_total: { label: "Total rainfall over the period", unit: "mm", variable: "precipitation_sum", reducer: "sum", comparator: "gte" },
   drought: { label: "Total rainfall (drought cover)", unit: "mm", variable: "precipitation_sum", reducer: "sum", comparator: "lte" },
   heat: { label: "Hottest daily maximum temperature", unit: "°C", variable: "temperature_2m_max", reducer: "max", comparator: "gte" },
+  frost: { label: "Coldest daily minimum temperature", unit: "°C", variable: "temperature_2m_min", reducer: "min", comparator: "lte" },
+  bulletin: { label: "November precipitation, bulletin (text)", unit: "mm", variable: null, reducer: null, comparator: "gte", text: true },
 };
 
 export function openMeteoSources(place, metricKey, startDate, endDate) {
@@ -193,6 +195,24 @@ export function metricText(place, metricKey, startDate, endDate) {
   const m = METRICS[metricKey];
   return `${m.label.toLowerCase()} in ${PLACES[place].name} from ${startDate} to ${endDate}, in ${m.unit === "°C" ? "degrees Celsius" : "millimetres"}`;
 }
+
+// Text sources: human-written pages read by validators with an LLM, not JSON.
+// A text source carries no `path`: the leader extracts {"value","quote"} and the
+// contract accepts the reading only if the quote appears verbatim on the page.
+// These three pages all state Pekanbaru's November precipitation (climate normal):
+// Wikipedia 312 mm, Climate-Data.org 301 mm, Weather and Climate 269.6 mm.
+// Median ~301 mm, so a 250 mm threshold triggers with margin on every reading.
+export const BULLETIN_SOURCES = [
+  { url: "https://en.m.wikipedia.org/wiki/Pekanbaru#Air" },
+  { url: "https://En.Climate-Data.Org/asia/indonesia/riau/pekanbaru-4036/" },
+  { url: "https://weatherandclimate.com/indonesia/riau/pekanbaru" },
+];
+
+export function bulletinSources() {
+  return BULLETIN_SOURCES.map((s) => ({ ...s }));
+}
+
+export const BULLETIN_METRIC = "November precipitation total in Pekanbaru, in millimetres (climate normal, read from public bulletin pages)";
 
 // Builds create_cover args in contract order. Pure, so it is unit-tested.
 export function buildCreateArgs(f) {
