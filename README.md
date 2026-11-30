@@ -76,6 +76,10 @@ Every transaction shows its full lifecycle in the side panel: *Sign in wallet �
 | withdraw_underwriter #2 (capital + premiums) | FINALIZED / success | `0xaa9318a1…` |
 | create_cover "Pekanbaru heavy-rain day, Dec 2026" (open for the demo) | FINALIZED / success | `0x542533eb…` |
 
+## Milestone v1 — text-source (bulletin) covers
+
+The contract always supported text sources (LLM + verbatim quote check), but the dApp only offered JSON sources. Milestone v1 adds a "Bulletin (text, LLM)" source set — three public pages stating Pekanbaru's November precipitation (Wikipedia 312 mm, Climate-Data.org 301 mm, Weather and Climate 269.6 mm) — plus the frost metric the README already promised, and a third cover in `npm run lifecycle:studionet` that resolves through the LLM path. Details: [`docs/milestone-v1.md`](docs/milestone-v1.md).
+
 ## Architecture
 
 ```
