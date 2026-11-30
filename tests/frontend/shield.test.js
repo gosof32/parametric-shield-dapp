@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  parseGen, formatGen, premiumFor, plain, normalizeCover, phaseOf, actionsFor, selectPath, reduceSeries, median,
-  aggregate, previewSources, openMeteoSources, buildCreateArgs,
+  BULLETIN_SOURCES, METRICS, parseGen, formatGen, premiumFor, plain, normalizeCover, phaseOf, actionsFor, selectPath, reduceSeries, median,
+  aggregate, previewSources, openMeteoSources, bulletinSources, buildCreateArgs,
 } from "../../src/lib/shield.js";
 
 const WEI = 10n ** 18n;
@@ -97,5 +97,37 @@ describe("create_cover arguments", () => {
     expect(JSON.parse(args[4])).toHaveLength(3);
     expect(JSON.parse(args[4])[0]).toMatchObject({ path: "daily.precipitation_sum", reducer: "sum" });
     expect(args.slice(5)).toEqual([2, 500, "1", "2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z", 7, 800]);
+  });
+});
+
+describe("milestone v1: bulletin text sources and frost", () => {
+  it("exposes the frost metric the README promises", () => {
+    expect(METRICS.frost).toMatchObject({ variable: "temperature_2m_min", reducer: "min", comparator: "lte" });
+    expect(METRICS.bulletin).toMatchObject({ comparator: "gte", text: true });
+  });
+  it("builds three text sources with no JSON path", () => {
+    const srcs = bulletinSources();
+    expect(srcs).toHaveLength(3);
+    expect(srcs).toEqual(BULLETIN_SOURCES);
+    for (const s of srcs) {
+      expect(s.url.startsWith("https://")).toBe(true);
+      expect("path" in s).toBe(false);
+      expect("reducer" in s).toBe(false);
+    }
+  });
+  it("marks text sources as validator-read in the preview", async () => {
+    const p = await previewSources(bulletinSources(), { quorum: 2, comparator: "gte", threshold: "250" });
+    expect(p.readings.map((r) => r.value)).toEqual([null, null, null]);
+    expect(p.readings[0].note).toMatch(/text source/);
+    expect(p.quorum).toBe(false);
+  });
+  it("builds create_cover args with text sources as JSON", () => {
+    const args = buildCreateArgs({
+      title: "T", metric: "m", comparator: "gte", threshold: "250", sources: bulletinSources(), quorum: 2, toleranceBp: 500,
+      absTolerance: "1", windowStart: "2026-12-01T00:00:00Z", windowEnd: "2026-12-31T23:59:59Z", graceDays: 7, premiumBp: 800,
+    });
+    const parsed = JSON.parse(args[4]);
+    expect(parsed).toHaveLength(3);
+    expect(parsed.every((s) => !("path" in s))).toBe(true);
   });
 });
